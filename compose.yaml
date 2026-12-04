@@ -1,0 +1,90 @@
+name: hotel-platform
+
+x-service-defaults: &service-defaults
+  init: true
+  mem_limit: 768m
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD-SHELL", "curl --fail --silent http://localhost:$${SERVER_PORT}/actuator/health > /dev/null || exit 1"]
+    interval: 10s
+    timeout: 5s
+    start_period: 60s
+    retries: 18
+
+x-client-environment: &client-environment
+  EUREKA_URL: http://eureka-server:8761/eureka/
+  EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+  EUREKA_CLIENT_REGISTRY_FETCH_INTERVAL_SECONDS: "5"
+  EUREKA_CLIENT_INITIAL_INSTANCE_INFO_REPLICATION_INTERVAL_SECONDS: "5"
+  JWT_SECRET: ${JWT_SECRET:-development-only-secret-at-least-32-bytes-long}
+
+services:
+  eureka-server:
+    <<: *service-defaults
+    build:
+      context: .
+      target: eureka-server
+    environment:
+      SERVER_PORT: "8761"
+      EUREKA_SERVER_RESPONSE_CACHE_UPDATE_INTERVAL_MS: "5000"
+    ports:
+      - "127.0.0.1:8761:8761"
+
+  hotel-service:
+    <<: *service-defaults
+    build:
+      context: .
+      target: hotel-service
+    environment:
+      <<: *client-environment
+      SERVER_PORT: "8081"
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  booking-service:
+    <<: *service-defaults
+    build:
+      context: .
+      target: booking-service
+    environment:
+      <<: *client-environment
+      SERVER_PORT: "8082"
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      hotel-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8082:8082"
+
+  api-gateway:
+    <<: *service-defaults
+    build:
+      context: .
+      target: api-gateway
+    environment:
+      <<: *client-environment
+      SERVER_PORT: "8080"
+    depends_on:
+      booking-service:
+        condition: service_healthy
+      hotel-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  smoke:
+    image: python:3.12-slim
+    profiles: ["test"]
+    working_dir: /tests
+    volumes:
+      - ./scripts/smoke.py:/tests/smoke.py:ro
+    environment:
+      BASE_URL: http://api-gateway:8080
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    command: ["python", "smoke.py"]

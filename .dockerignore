@@ -1,0 +1,12 @@
+.git
+.idea
+.gradle
+.kotlin
+.run
+**/build
+**/out
+**/__pycache__
+*.iml
+.env
+.env.*
+!.env.example
